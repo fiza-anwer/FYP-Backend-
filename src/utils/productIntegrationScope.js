@@ -10,3 +10,19 @@ export function shouldSyncProductToPlatform(product, platform) {
   const scope = normalizeProductIntegrationScope(product?.integration_scope, slugs);
   return scope === "all" || slugs.includes(platform);
 }
+
+export function shouldAutoPushProductToPlatform(product, platform, alreadyLinked = false) {
+  const productOrigin = String(
+    product?.product_origin || product?.imported_from || ""
+  ).trim().toLowerCase();
+  const source = String(product?.source || "").trim().toLowerCase();
+  const origin =
+    productOrigin === "local"
+      ? ""
+      : productOrigin || (["shopify", "daraz"].includes(source) ? source : "");
+
+  if (!alreadyLinked && ["shopify", "daraz"].includes(origin) && origin !== platform) {
+    return false;
+  }
+  return shouldSyncProductToPlatform(product, platform);
+}

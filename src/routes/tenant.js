@@ -50,6 +50,7 @@ import {
 import { withShopifyChannelSkus } from "../utils/channelSkus.js";
 import {
   normalizeProductIntegrationScope,
+  shouldAutoPushProductToPlatform,
   shouldSyncProductToPlatform,
 } from "../utils/productIntegrationScope.js";
 
@@ -1716,6 +1717,7 @@ router.post("/products", async (req, res) => {
       price_old: parseProductPrice(price_old),
       coupon: coupon != null ? String(coupon).trim() : undefined,
       source: source != null ? String(source).trim() : "local",
+      product_origin: "local",
       page_title: page_title != null ? String(page_title).trim() : undefined,
       meta_description: meta_description != null ? String(meta_description).trim() : undefined,
       handle: handle != null ? String(handle).trim() : undefined,
@@ -2030,8 +2032,6 @@ router.put("/products/:id", async (req, res) => {
     let category_warning = null;
     const integrationSlugs = Array.isArray(p.integration_slugs) ? p.integration_slugs : [];
     const integrationScope = normalizeProductIntegrationScope(p.integration_scope, integrationSlugs);
-    const pushToDaraz = shouldSyncProductToPlatform(p, "daraz");
-    const pushToShopify = shouldSyncProductToPlatform(p, "shopify");
 
     const productIdValues = [oid, oid.toString()];
     const darazCpBefore = await cpColl.findOne({
@@ -2044,6 +2044,8 @@ router.put("/products/:id", async (req, res) => {
     });
     const darazWasSynced = isChannelProductSynced(darazCpBefore);
     const shopifyWasSynced = isChannelProductSynced(shopifyCpBefore);
+    const pushToDaraz = shouldAutoPushProductToPlatform(p, "daraz", darazWasSynced);
+    const pushToShopify = shouldAutoPushProductToPlatform(p, "shopify", shopifyWasSynced);
 
     // Create missing Shopify listings or update text on products already linked to Shopify.
     if (pushToShopify && p.company_id) {

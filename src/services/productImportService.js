@@ -8,7 +8,7 @@ import { ShopifyIntegration } from "../integrations/Shopify.js";
 import { DarazIntegration } from "../integrations/Daraz.js";
 import { normalizeSku } from "../utils/productTextFormatting.js";
 import { withShopifyChannelSkus } from "../utils/channelSkus.js";
-import { shouldSyncProductToPlatform } from "../utils/productIntegrationScope.js";
+import { shouldAutoPushProductToPlatform } from "../utils/productIntegrationScope.js";
 import { forEachConcurrent } from "./forEachConcurrent.js";
 import { persistDarazCredentialsIfChanged, withPersistedDarazCredentials } from "./darazCredentialService.js";
 
@@ -151,6 +151,7 @@ export async function runProductImportForTenant(tenantName) {
           })),
           variant_count: variants.length,
           raw,
+          product_origin: slug,
         };
         let productId;
         if (!existing) {
@@ -292,9 +293,7 @@ export async function runProductImportForAllTenants() {
 }
 
 /**
- * Push pending (not-yet-pushed) local products to Shopify for a single tenant.
- * Products with company_id where the company has active Shopify integration (products feature)
- * but no channel_products row for shopify (or source !== 'shopify') get pushed.
+ * Push pending local products to Shopify without cross-publishing channel imports.
  * Cron will run this so when integration becomes active, products sync within 5 minutes.
  */
 export async function runPushPendingProductsForTenant(tenantName) {
@@ -336,7 +335,7 @@ export async function runPushPendingProductsForTenant(tenantName) {
     })
     .toArray();
   const pendingForShopify = pending.filter((product) =>
-    shouldSyncProductToPlatform(product, "shopify")
+    shouldAutoPushProductToPlatform(product, "shopify")
   );
 
   let pushed = 0;
@@ -403,7 +402,7 @@ export async function runPushPendingProductsForTenant(tenantName) {
 }
 
 /**
- * Push local product stock/price to Daraz for products linked or matching by Seller SKU.
+ * Push local pending products and update linked Daraz listings without cross-publishing imports.
  */
 export async function runPushPendingProductsToDarazForTenant(tenantName) {
   if (!(await tenantDbExists(tenantName))) return { pushed: 0, errors: [] };
@@ -431,13 +430,11 @@ export async function runPushPendingProductsToDarazForTenant(tenantName) {
     .filter((ci) => ci.credentials)
     .map((ci) => (ci.company_id instanceof ObjectId ? ci.company_id : new ObjectId(ci.company_id)));
 
-  const products = (await productsColl
+  const productCandidates = await productsColl
     .find({ company_id: { $in: companyIds } })
     .limit(500)
-    .toArray())
-    .filter((product) => shouldSyncProductToPlatform(product, "daraz"));
-
-  const productIds = products.map((product) => product._id);
+    .toArray();
+  const productIds = productCandidates.map((product) => product._id);
   const [channelMappings, inventory] = await Promise.all([
     channelProductsColl
       .find({ product_id: { $in: productIds }, channel_name: "daraz" })
@@ -446,6 +443,13 @@ export async function runPushPendingProductsToDarazForTenant(tenantName) {
   ]);
   const mappingsByProductId = new Map(
     channelMappings.map((mapping) => [mapping.product_id.toString(), mapping])
+  );
+  const products = productCandidates.filter((product) =>
+    shouldAutoPushProductToPlatform(
+      product,
+      "daraz",
+      mappingsByProductId.has(product._id.toString())
+    )
   );
   const inventoryByProductId = new Map(
     inventory.map((item) => [item.product_id.toString(), item])

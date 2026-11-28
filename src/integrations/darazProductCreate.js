@@ -21,8 +21,8 @@ function isSizeChartAttribute(attr) {
   return /size[\s_-]*chart/i.test(String(attr?.name || attr?.label || ""));
 }
 
-function isOuterIdAttribute(attr) {
-  const names = [
+function normalizedAttributeNames(attr) {
+  return [
     attr?.name,
     attr?.label,
     attr?.en_name,
@@ -33,9 +33,60 @@ function isOuterIdAttribute(attr) {
     attr?.attribute_label,
     attr?.attribute_code,
     attr?.id,
-  ];
-  return names.some(
-    (value) => String(value || "").trim().toLowerCase().replace(/[\s_-]/g, "") === "outerid"
+  ].map((value) => String(value || "").trim().toLowerCase().replace(/[^a-z0-9]/g, ""));
+}
+
+function isOuterIdAttribute(attr) {
+  return normalizedAttributeNames(attr).includes("outerid");
+}
+
+function isSellerSkuAttribute(attr) {
+  return normalizedAttributeNames(attr).some((name) => ["sku", "sellersku"].includes(name));
+}
+
+function isProductPriceAttribute(attr) {
+  return normalizedAttributeNames(attr).some((name) =>
+    ["price", "productprice", "sellingprice", "currentprice"].includes(name)
+  );
+}
+
+function isProductNameAttribute(attr) {
+  return normalizedAttributeNames(attr).some((name) =>
+    [
+      "name",
+      "nameen",
+      "title",
+      "titleen",
+      "productname",
+      "productnameen",
+      "englishname",
+      "englishproductname",
+      "nameinenglishlanguage",
+    ].includes(name)
+  );
+}
+
+function isProductDescriptionAttribute(attr) {
+  return normalizedAttributeNames(attr).some((name) =>
+    [
+      "description",
+      "descriptionen",
+      "englishdescription",
+      "descriptioninenglish",
+      "productdescription",
+      "productdescriptionen",
+      "englishproductdescription",
+      "productdescriptioninenglish",
+      "shortdescription",
+      "shortdescriptionen",
+      "englishshortdescription",
+    ].includes(name)
+  );
+}
+
+function isShortDescriptionAttribute(attr) {
+  return normalizedAttributeNames(attr).some((name) =>
+    ["shortdescription", "shortdescriptionen", "englishshortdescription"].includes(name)
   );
 }
 
@@ -164,9 +215,25 @@ function pickEnumOption(attr, preferredTexts = []) {
 
 function pickAttributeValue(attr, product) {
   const tag = String(attr.name || "").trim();
-  if (isOuterIdAttribute(attr)) {
+  const title = String(product.title || "").trim() || "Product";
+  const desc =
+    String(product.description || product.meta_description || "").trim() ||
+    `<p>${title}</p>`;
+  const shortDesc = desc.replace(/<[^>]+>/g, " ").trim().slice(0, 500) || title;
+
+  if (isOuterIdAttribute(attr) || isSellerSkuAttribute(attr)) {
     return String(product.sku || product.variants?.[0]?.sku || "").trim();
   }
+  if (isProductPriceAttribute(attr)) {
+    return String(product.price ?? product.variants?.[0]?.price ?? "");
+  }
+  if (isProductNameAttribute(attr)) return title.slice(0, 255);
+  if (isProductDescriptionAttribute(attr)) {
+    return isShortDescriptionAttribute(attr)
+      ? shortDesc.slice(0, 2500)
+      : desc.slice(0, 25000);
+  }
+
   const suppliedValue = product.daraz_attributes?.[tag];
   if (suppliedValue != null && String(suppliedValue).trim()) {
     if (Array.isArray(attr.options) && attr.options.length > 0) {
@@ -184,11 +251,6 @@ function pickAttributeValue(attr, product) {
     }
     return String(suppliedValue).trim();
   }
-  const title = String(product.title || "").trim() || "Product";
-  const desc =
-    String(product.description || product.meta_description || "").trim() ||
-    `<p>${title}</p>`;
-  const shortDesc = desc.replace(/<[^>]+>/g, " ").trim().slice(0, 500) || title;
   const brand = String(product.vendor || product.brand || "").trim() || "No Brand";
 
   const hasEnum =
