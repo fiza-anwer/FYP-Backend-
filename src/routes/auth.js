@@ -16,6 +16,7 @@ import {
 } from "../services/accountSecurityService.js";
 
 const router = Router();
+const SIGNUP_PLAN_IDS = new Set(["starter", "growth", "scale", "business"]);
 const PASSWORD_ATTEMPT_LIMIT = 5;
 const PASSWORD_ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
 const SUPPORT_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
@@ -133,18 +134,22 @@ async function findAccountByUserKey(db, userKey) {
 
 /**
  * POST /api/auth/signup
- * Body: { email, password, tenant_name }
+ * Body: { email, password, tenant_name, selected_plan }
  * Creates a pending tenant. Only tenants sign up; superadmin is created via migration.
  */
 router.post("/signup", async (req, res) => {
   try {
-    const { email, password, tenant_name } = req.body || {};
+    const { email, password, tenant_name, selected_plan } = req.body || {};
     const name = String(tenant_name || "").trim();
     const em = String(email || "").trim().toLowerCase();
     const pw = String(password || "");
+    const plan = String(selected_plan || "").trim().toLowerCase();
 
     if (!name || !em || !pw) {
       return res.status(400).json({ error: "tenant_name, email and password are required" });
+    }
+    if (!SIGNUP_PLAN_IDS.has(plan)) {
+      return res.status(400).json({ error: "A valid selected_plan is required" });
     }
     const passwordError = passwordFeedback(pw);
     if (passwordError) return res.status(400).json({ error: passwordError });
@@ -156,6 +161,7 @@ router.post("/signup", async (req, res) => {
     await tenants.insertOne({
       tenant_name: name,
       email: em,
+      selected_plan: plan,
       password_hash,
       status: "pending",
       created_at: new Date(),
@@ -1194,7 +1200,7 @@ router.get("/tenants", authMiddleware, superadminOnly, async (req, res) => {
       .collection("tenants")
       .find({})
       .sort({ created_at: -1 })
-      .project({ tenant_name: 1, email: 1, status: 1, created_at: 1 })
+      .project({ tenant_name: 1, email: 1, selected_plan: 1, status: 1, created_at: 1 })
       .toArray();
     return res.json(list.map((t) => ({ ...t, id: t._id.toString() })));
   } catch (err) {
